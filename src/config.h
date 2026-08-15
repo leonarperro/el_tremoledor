@@ -23,6 +23,7 @@ static constexpr float   kFreqMax     = 25.0f;
 static constexpr uint32_t kLongPressDuration_us = 1500000UL;
 
 // ── Pattern mode ─────────────────────────────────────────────────────────────
-static constexpr uint16_t kPatternCapacity  = 2000U;
-static constexpr uint16_t kArmingWindow_ms  = 1000U;
-static constexpr uint8_t  kArmingTapCount   = 4U;
+static constexpr uint16_t kPatternCapacity          = 300U;
+static constexpr uint32_t kPatternSampleInterval_us = 50000UL;  // 50 ms → 15 s max, 20 Hz
+static constexpr uint16_t kArmingWindow_ms          = 1000U;
+static constexpr uint8_t  kArmingTapCount           = 4U;

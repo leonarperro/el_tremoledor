@@ -7,6 +7,19 @@ namespace ui {
 namespace {
     constexpr float kTwoPi = 6.28318530f;
 
+    // Catmull-Rom spline evaluation between p1 and p2 (p0, p3 are tangent guides).
+    // t in [0, 1]. Returns value potentially slightly outside [p1, p2] at cusps.
+    static float catmullRom(float p0, float p1, float p2, float p3, float t) {
+        const float t2 = t * t;
+        const float t3 = t2 * t;
+        return 0.5f * (
+              2.0f * p1
+            + (-p0 + p2) * t
+            + (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * t2
+            + (-p0 + 3.0f * p1 - 3.0f * p2 + p3) * t3
+        );
+    }
+
     // Blink parameters
     constexpr uint32_t kBlinkPeriod_ms = 700U;
     constexpr uint32_t kBlinkOn_ms     = 50U;
@@ -76,6 +89,7 @@ void PatternRecorder::onPress(const hal::Controls& /*ctrl*/) {
         case State::Armed:
             // Start recording: reset buffer.
             sampleCount_ = 0;
+            recordAccum_ = 0;
             state_       = State::Recording;
             break;
 
@@ -121,7 +135,7 @@ void PatternRecorder::onRelease() {
 
 // ── Main process ──────────────────────────────────────────────────────────────
 
-uint8_t PatternRecorder::process(const hal::Controls& ctrl, float angle, uint8_t depth) {
+uint8_t PatternRecorder::process(const hal::Controls& ctrl, float angle, uint8_t depth, uint32_t dt_us) {
     const bool btn = ctrl.button;
 
     // Edge detection.
@@ -150,13 +164,17 @@ uint8_t PatternRecorder::process(const hal::Controls& ctrl, float angle, uint8_t
 
     switch (state_) {
         case State::Recording: {
-            // Store envelope sample; auto-stop if buffer full.
-            if (sampleCount_ < kPatternCapacity) {
-                samples_[sampleCount_++] = ctrl.envelope;
-            } else {
-                // Buffer full → automatically switch to Playing.
-                hasRec_ = true;
-                state_  = State::Playing;
+            // Time-gated sampling: store one point every kPatternSampleInterval_us.
+            recordAccum_ += dt_us;
+            if (recordAccum_ >= kPatternSampleInterval_us) {
+                recordAccum_ -= kPatternSampleInterval_us;  // subtract to preserve timing debt
+                if (sampleCount_ < kPatternCapacity) {
+                    samples_[sampleCount_++] = ctrl.envelope;
+                } else {
+                    // Buffer full → automatically switch to Playing.
+                    hasRec_ = true;
+                    state_  = State::Playing;
+                }
             }
             // Pass envelope through so user can monitor the guitar signal.
             output = ctrl.envelope;
@@ -164,13 +182,27 @@ uint8_t PatternRecorder::process(const hal::Controls& ctrl, float angle, uint8_t
         }
 
         case State::Playing: {
-            if (sampleCount_ > 0) {
-                const float normIdx = angle / kTwoPi;
-                const uint16_t idx = static_cast<uint16_t>(normIdx * sampleCount_);
-                const uint8_t  sample = samples_[idx < sampleCount_ ? idx : sampleCount_ - 1];
-                // Output: base (255-depth) + recorded envelope contribution scaled to depth.
+            if (sampleCount_ == 1) {
                 const uint8_t base = 255 - depth;
-                output = static_cast<uint8_t>(base + (sample / 255.0f) * depth);
+                output = static_cast<uint8_t>(base + (samples_[0] / 255.0f) * depth);
+            } else if (sampleCount_ > 1) {
+                // Catmull-Rom interpolation across N-1 segments.
+                const float ci = (angle / kTwoPi) * static_cast<float>(sampleCount_ - 1);
+                const uint16_t seg = static_cast<uint16_t>(ci);
+                const uint16_t s   = (seg < sampleCount_ - 1u) ? seg : sampleCount_ - 2u;
+                const float    t   = ci - static_cast<float>(s);
+
+                const float p1 = static_cast<float>(samples_[s]);
+                const float p2 = static_cast<float>(samples_[s + 1]);
+                const float p0 = (s > 0)                  ? static_cast<float>(samples_[s - 1]) : p1;
+                const float p3 = (s + 2u < sampleCount_)  ? static_cast<float>(samples_[s + 2]) : p2;
+
+                float interp = catmullRom(p0, p1, p2, p3, t);
+                if (interp < 0.0f)   interp = 0.0f;
+                if (interp > 255.0f) interp = 255.0f;
+
+                const uint8_t base = 255 - depth;
+                output = static_cast<uint8_t>(base + (interp / 255.0f) * depth);
             }
             break;
         }

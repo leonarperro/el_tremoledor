@@ -19,7 +19,8 @@ class PatternRecorder {
 public:
     // Returns PWM output (0-255).
     // angle: current LFO angle in [0, 2π), used to index the recorded buffer.
-    uint8_t  process(const hal::Controls& ctrl, float angle, uint8_t depth);
+    // dt_us: microseconds elapsed since last call, used to gate recording samples.
+    uint8_t  process(const hal::Controls& ctrl, float angle, uint8_t depth, uint32_t dt_us);
 
     LedColor ledColor() const { return ledColor_; }
 
@@ -31,6 +32,7 @@ private:
 
     uint8_t  samples_[kPatternCapacity] = {};
     uint16_t sampleCount_ = 0;
+    uint32_t recordAccum_ = 0;  // µs accumulated toward next sample gate
 
     // Edge-detection state
     bool     lastBtn_     = false;

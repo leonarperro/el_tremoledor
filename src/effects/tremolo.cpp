@@ -40,7 +40,7 @@ uint8_t Tremolo::process(const hal::Controls& ctrl, uint32_t dt_us) {
 
     // ── Mode 4: pattern recorder ──────────────────────────────────────────────
     if (ctrl.mode == 4) {
-        const uint8_t patOut = pattern_.process(ctrl, angle_, ctrl.depth);
+        const uint8_t patOut = pattern_.process(ctrl, angle_, ctrl.depth, dt_us);
         ledColor_ = pattern_.ledColor();
         return ctrl.button ? patOut : 255u;
     }
